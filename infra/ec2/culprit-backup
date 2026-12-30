@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# culprit-backup [restore]
+#
+# The app itself is stateless (its data ships in the image). What a rebuilt
+# server can't recreate is the TLS certificate, which Let's Encrypt rate
+# limits, and which versions were current and previous.
+set -euo pipefail
+. /etc/culprit.env
+if [ "${1:-}" = restore ]; then
+  latest=$(aws s3 ls "s3://$BACKUP_BUCKET/backups/" --region "$AWS_REGION" | awk '{print $4}' | sort | tail -1)
+  [ -n "$latest" ] || { echo "no backup to restore"; exit 0; }
+  aws s3 cp "s3://$BACKUP_BUCKET/backups/$latest" - --region "$AWS_REGION" --only-show-errors | tar xz -C /
+  echo "restored $latest"
+else
+  mkdir -p /etc/letsencrypt /var/lib/culprit
+  tar cz -C / etc/letsencrypt var/lib/culprit |
+    aws s3 cp - "s3://$BACKUP_BUCKET/backups/$(date -u +%Y%m%dT%H%M%SZ).tgz" --region "$AWS_REGION" --only-show-errors
+fi

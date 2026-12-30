@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Obtain or renew the Let's Encrypt certificate (cron runs this twice a day),
+# then hand it to Nginx if it changed. Safe to run at any time.
+set -euo pipefail
+. /etc/culprit.env
+/opt/certbot/bin/certbot certonly --webroot -w /var/www/acme -d "$DOMAIN" \
+  --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring
+live=/etc/letsencrypt/live/$DOMAIN
+if ! cmp -s "$live/fullchain.pem" /etc/nginx/tls/fullchain.pem; then
+  install -m 644 "$live/fullchain.pem" /etc/nginx/tls/fullchain.pem
+  install -m 600 "$live/privkey.pem" /etc/nginx/tls/privkey.pem
+  nginx -t -q && nginx -s reload
+fi

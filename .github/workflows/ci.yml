@@ -112,11 +112,12 @@ jobs:
           terraform_version: 1.10.3
       - name: fmt
         run: terraform fmt -check -recursive infra/terraform
-      - name: validate (dev)
-        working-directory: infra/terraform/environments/dev
+      - name: validate
         run: |
-          terraform init -backend=false -input=false
-          terraform validate
+          for env in budget ec2 dev; do
+            terraform -chdir="infra/terraform/environments/$env" init -backend=false -input=false
+            terraform -chdir="infra/terraform/environments/$env" validate
+          done
 
   deploy-verify:
     # Build step 9, verified end to end on every push: container image ->
@@ -130,6 +131,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build container image
         run: docker build -t culprit-web:ci apps/web
+      - name: EC2 deploy, rollback and 502 drills
+        # The server's real scripts and Nginx config, without AWS.
+        run: |
+          sudo apt-get install -y -q nginx >/dev/null
+          sudo CI=1 infra/ec2/drills.sh culprit-web:ci
+          docker rm -f $(docker ps -aq --filter name=culprit-) && sudo nginx -s stop
       - name: Create kind cluster
         uses: helm/kind-action@v1
         with:

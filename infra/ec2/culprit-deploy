@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# culprit-deploy <12-char git sha> | rollback
+#
+# Blue/green on one host: start the new container on the idle port, health
+# check it, then point Nginx at it. A version that doesn't come up never gets
+# traffic. `rollback` returns to the previous version from the local image, so
+# it works even when ECR or IAM is what broke; running it twice returns to
+# where you started.
+set -euo pipefail
+. /etc/culprit.env
+STATE=/var/lib/culprit
+UPSTREAM=/etc/nginx/culprit-upstream.conf
+die() { echo "deploy FAILED: $*" >&2; exit 1; }
+
+exec 9>/run/culprit-deploy.lock
+flock -n 9 || die "another deploy is running"
+
+current=$(cat "$STATE/current" 2>/dev/null || true)
+previous=$(cat "$STATE/previous" 2>/dev/null || true)
+tag=${1:-}
+if [ "$tag" = rollback ]; then
+  [ -n "$previous" ] || die "no previous version recorded"
+  tag=$previous
+fi
+[[ $tag =~ ^[0-9a-f]{12}$ ]] || die "version must be a 12-character git sha or 'rollback'"
+image="$ECR_REPO:$tag"
+
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  aws ecr get-login-password --region "$AWS_REGION" |
+    docker login --username AWS --password-stdin "${ECR_REPO%%/*}" >/dev/null || die "ECR login"
+  docker pull -q "$image" || die "cannot pull $image"
+fi
+
+if grep -q ':3000;' "$UPSTREAM"; then old=3000 new=3001; else old=3001 new=3000; fi
+point_nginx_at() { echo "server 127.0.0.1:$1;" >"$UPSTREAM"; nginx -t -q && nginx -s reload; }
+serves() { curl -fsSk --max-time 5 "$@" 2>/dev/null | grep "Incidents" >/dev/null; }
+
+docker rm -f "culprit-$new" >/dev/null 2>&1 || true
+# DOCKER_LOG_OPTS is a list of flags; word splitting is intended.
+# shellcheck disable=SC2086
+docker run -d --name "culprit-$new" --restart unless-stopped \
+  -p "127.0.0.1:$new:3000" --memory 384m --cap-drop ALL \
+  --security-opt no-new-privileges $DOCKER_LOG_OPTS "$image" >/dev/null || {
+  docker rm -f "culprit-$new" >/dev/null 2>&1 || true
+  die "container did not start"
+}
+
+healthy=
+for _ in $(seq "${HEALTH_TRIES:-30}"); do
+  if serves "http://127.0.0.1:$new/incidents"; then healthy=1; break; fi
+  sleep 1
+done
+if [ -z "$healthy" ]; then
+  docker logs --tail 30 "culprit-$new" >&2 || true
+  docker rm -f "culprit-$new" >/dev/null
+  die "$tag never became healthy; still serving ${current:-nothing}"
+fi
+
+if ! point_nginx_at "$new" || ! { sleep 1; serves --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/incidents"; }; then
+  point_nginx_at "$old" || true
+  docker rm -f "culprit-$new" >/dev/null
+  die "$tag is healthy but not reachable through Nginx; switched back"
+fi
+
+if [ "$tag" != "$current" ]; then
+  [ -z "$current" ] || echo "$current" >"$STATE/previous"
+  echo "$tag" >"$STATE/current"
+  previous=$current
+fi
+sleep 2 # let requests already on the old container finish
+docker rm -f "culprit-$old" >/dev/null 2>&1 || true
+
+# Keep only the live version and its rollback target: old images are what
+# fills this disk.
+docker images "$ECR_REPO" --format '{{.Tag}}' | while read -r t; do
+  [ "$t" = "$tag" ] || [ "$t" = "$previous" ] || docker rmi "$ECR_REPO:$t" >/dev/null || true
+done
+docker image prune -f >/dev/null
+
+culprit-backup || echo "warning: backup after deploy failed" >&2
+echo "deployed $tag (previous: ${previous:-none})"

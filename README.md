@@ -92,7 +92,7 @@ credentials, not code. CI runs on every push (see `.github/workflows/ci.yml`).
 | 6 | RAG Retrieval | ✅ incident memory, two-sided precedent |
 | 7 | LLM Explanation Layer | ✅ bounded reasoning behind the grounding guardrail |
 | 8 | Web UI | ✅ Incident List + Detail on real pipeline output |
-| 9 | Kubernetes Deployment | 🟡 container + Helm chart kind-verified in CI; EKS/ECR/OIDC Terraform written + CI-validated, `apply` pending AWS credentials |
+| 9 | Kubernetes Deployment | 🟡 container + Helm chart kind-verified in CI; EC2 host with HTTPS, releases and rollback written ([runbook](infra/terraform/environments/ec2/README.md)), `apply` pending; EKS deferred ([ADR 0003](docs/adr/0003-ec2-interim-host.md)) |
 | 10 | CI + automated evaluation | ✅ regression suite = golden-set eval, precision@1 gate, per-layer + per-rule metrics report |
 
 **72 tests green** locally, plus a 14-test Postgres/pgvector suite that runs
@@ -228,7 +228,7 @@ the Status table above.
 | Incident memory | **PostgreSQL + pgvector** | both lexical & vector backends, CI-tested on real PG |
 | Web UI | **Next.js 16 / TypeScript / Tailwind** | Incident List + Detail, prerendered |
 | Packaging & deploy | **Docker · Helm · Kubernetes** (kind-verified in CI) | container + chart deploy proven on a live cluster |
-| Cloud infra | **Terraform · AWS EKS/ECR** (OIDC keyless CI) | written + `terraform validate`-clean; `apply` pending creds |
+| Cloud infra | **Terraform · AWS EC2/ECR/SSM/CloudWatch** (OIDC keyless CI); EKS deferred | written, `validate`-clean, deploy and rollback drilled in CI; not applied to a real account yet |
 | CI/CD | **GitHub Actions** | golden-set eval gate, real-PG tests, kind deploy, TF validate |
 | Backend services | **Go** module (ingestion, timeline, remediation, …) | scaffold — boundaries defined, bodies are Phase 2 |
 

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# First boot, run once by cloud-init. Log: /var/log/cloud-init-output.log
+set -euxo pipefail
+. /etc/culprit.env
+
+# The Elastic IP attaches after boot. There is no internet, and no working
+# certificate challenge, until it does.
+imds=http://169.254.169.254/latest
+for _ in $(seq 60); do
+  token=$(curl -sf -X PUT "$imds/api/token" -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' || true)
+  [ "$(curl -sf -H "X-aws-ec2-metadata-token: $token" "$imds/meta-data/public-ipv4" || true)" = "$PUBLIC_IP" ] && break
+  sleep 5
+done
+
+dnf install -y --setopt=retries=10 docker nginx amazon-cloudwatch-agent cronie openssl
+python3 -m venv /opt/certbot
+/opt/certbot/bin/pip install -q certbot
+systemctl enable --now docker crond
+
+culprit-backup restore || echo "restore failed; starting clean"
+
+mkdir -p /var/lib/culprit /var/www/acme /etc/nginx/tls
+echo 'server 127.0.0.1:3000;' >/etc/nginx/culprit-upstream.conf
+sed "s/__DOMAIN__/$DOMAIN/g" /etc/culprit/nginx.conf >/etc/nginx/nginx.conf
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=$DOMAIN" \
+  -keyout /etc/nginx/tls/privkey.pem -out /etc/nginx/tls/fullchain.pem
+systemctl enable --now nginx
+
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config -m ec2 -s -c file:/etc/culprit/cloudwatch-agent.json
+
+for _ in 1 2 3; do culprit-cert && break; sleep 30; done || true
+
+# A replaced server comes back on the version it was running.
+if [ -s /var/lib/culprit/current ]; then culprit-deploy "$(cat /var/lib/culprit/current)" || true; fi

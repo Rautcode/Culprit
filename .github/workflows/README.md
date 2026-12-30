@@ -16,6 +16,11 @@
   HTTP check through the Service. EKS/ArgoCD use the same chart + the
   Application manifest in `infra/k8s/argocd/`, pending AWS access.
 
-Not here yet, deliberately: image push to a registry (needs ECR + AWS
-credentials) and per-service path filtering (arrives with the Phase 2
-service split).
+  The same job runs `infra/ec2/drills.sh`: the EC2 server's real deploy script
+  and Nginx config through 502s, bad deploys and rollback.
+
+`deploy.yml` releases the web app to EC2 after CI passes on `main`; inert until
+`AWS_ROLE_ARN` is set (infra/terraform/environments/ec2/README.md).
+
+Not here yet, deliberately: per-service path filtering (arrives with the
+Phase 2 service split).
