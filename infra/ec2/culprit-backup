@@ -15,4 +15,6 @@ else
   mkdir -p /etc/letsencrypt /var/lib/culprit
   tar cz -C / etc/letsencrypt var/lib/culprit |
     aws s3 cp - "s3://$BACKUP_BUCKET/backups/$(date -u +%Y%m%dT%H%M%SZ).tgz" --region "$AWS_REGION" --only-show-errors
+  # Heartbeat: the culprit-backup alarm fires when these stop arriving.
+  aws cloudwatch put-metric-data --region "$AWS_REGION" --namespace Culprit --metric-name BackupSuccess --value 1
 fi

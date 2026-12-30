@@ -3,11 +3,22 @@
 # then hand it to Nginx if it changed. Safe to run at any time.
 set -euo pipefail
 . /etc/culprit.env
+served=/etc/nginx/tls/fullchain.pem
+failed=
 /opt/certbot/bin/certbot certonly --webroot -w /var/www/acme -d "$DOMAIN" \
-  --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring
+  --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring || failed=1
 live=/etc/letsencrypt/live/$DOMAIN
-if ! cmp -s "$live/fullchain.pem" /etc/nginx/tls/fullchain.pem; then
-  install -m 644 "$live/fullchain.pem" /etc/nginx/tls/fullchain.pem
+if [ -f "$live/fullchain.pem" ] && ! cmp -s "$live/fullchain.pem" "$served"; then
+  install -m 644 "$live/fullchain.pem" "$served"
   install -m 600 "$live/privkey.pem" /etc/nginx/tls/privkey.pem
   nginx -t -q && nginx -s reload
 fi
+
+# Days left on the certificate visitors actually get. The self-signed
+# placeholder counts as 0: browsers reject it whatever its date.
+days=0
+if [ "$(openssl x509 -in "$served" -noout -issuer_hash)" != "$(openssl x509 -in "$served" -noout -subject_hash)" ]; then
+  days=$((($(date -d "$(openssl x509 -in "$served" -noout -enddate | cut -d= -f2)" +%s) - $(date +%s)) / 86400))
+fi
+aws cloudwatch put-metric-data --region "$AWS_REGION" --namespace Culprit --metric-name CertDaysLeft --value "$days"
+[ -z "$failed" ]

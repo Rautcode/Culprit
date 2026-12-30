@@ -31,5 +31,7 @@ systemctl enable --now nginx
 
 for _ in 1 2 3; do culprit-cert && break; sleep 30; done || true
 
+culprit-backup || true # also starts the backup heartbeat
+
 # A replaced server comes back on the version it was running.
 if [ -s /var/lib/culprit/current ]; then culprit-deploy "$(cat /var/lib/culprit/current)" || true; fi

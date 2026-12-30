@@ -10,12 +10,13 @@ GitHub Actions ──OIDC──> ECR push, then SSM document `culprit-deploy` on
 | Spend alert (its own state) | `../budget` |
 | VPC, security group, EC2, ECR, S3 | `main.tf` |
 | Server role, GitHub role, deploy document | `iam.tf` |
-| Logs, alarms, email | `observability.tf` |
+| Uptime check, logs, alarms, dashboard | `observability.tf` |
 | What runs on the server | `infra/ec2/` |
 | Release | `.github/workflows/deploy.yml` |
 
 **This bills your account:** one t3.micro, 20 GB of disk and one public IPv4
-address. Expect somewhere around $10-15 for a full month; check current
+address, plus a Route 53 health check (a dollar or two). Expect somewhere around
+$12-17 for a full month; check current
 `ap-south-1` prices. There is no NAT gateway or load balancer.
 
 ## 1. Go live
@@ -49,7 +50,9 @@ terraform -chdir=budget init && terraform -chdir=budget apply
 terraform -chdir=ec2 init && terraform -chdir=ec2 apply
 ```
 
-Confirm the "AWS Notification" email, or alarms go nowhere. If apply fails with
+Confirm **both** "AWS Notification" emails (`culprit-alarms` and
+`culprit-uptime`), or alarms go nowhere. `culprit-site-down`, `culprit-backup`
+and `culprit-certificate` may fire until the first release and settle after it. If apply fails with
 `EntityAlreadyExists` on the OIDC provider, your account already has one; import it:
 
 ```bash
@@ -89,9 +92,34 @@ the TLS certificate and the current and previous version. They are taken daily
 and after each deploy, and a replaced server restores the latest one by itself.
 To test that: `terraform -chdir=ec2 apply -replace=aws_instance.web`.
 
+### Monitoring
+
+Open the dashboard with `terraform -chdir=ec2 output -raw dashboard`: traffic,
+errors, response time, CPU, memory, disk and the latest Nginx errors.
+
+| Alarm email | Means | Start with |
+|---|---|---|
+| `culprit-site-down` | Can't be opened from the internet | 3.1, then 3.2 |
+| `culprit-http-5xx` | 5+ server errors in 5 minutes | 3.2 |
+| `culprit-disk` | Disk over 80% | 3.4 |
+| `culprit-memory` | Over 90% for 10 minutes | `docker stats`; restart or roll back |
+| `culprit-instance-status` | EC2 itself is unhealthy | Stop and start the instance |
+| `culprit-certificate` | Expires within 14 days, or still self-signed | `sudo culprit-cert` and read its error |
+| `culprit-backup` | No backup for two days | `sudo culprit-backup` and read its error |
+
+Prove the emails arrive before you rely on them. This fakes one alarm, which
+clears itself at the next evaluation:
+
+```bash
+aws cloudwatch set-alarm-state --alarm-name culprit-disk --state-value ALARM --state-reason "testing email"
+```
+
+Not covered: errors inside a page that still returns 200, and errors in the
+visitor's browser.
+
 ## 3. Five failures: break, diagnose, fix
 
-Run these after the site is live. `ID` and `URL` below are:
+Run these after the site is live. The first two also trigger `culprit-site-down`. `ID` and `URL` below are:
 
 ```bash
 ID=$(terraform -chdir=ec2 output -raw instance_id); URL=$(terraform -chdir=ec2 output -raw url)

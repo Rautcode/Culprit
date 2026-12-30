@@ -24,10 +24,10 @@ refuses() { # reason, version
 id nginx >/dev/null 2>&1 || useradd -r nginx
 install -m 755 "$here"/culprit-{deploy,backup,cert} /usr/local/bin/
 # shellcheck disable=SC2016
-printf '#!/bin/sh\necho "aws $*" >>/tmp/aws-calls\n[ "$1" = s3 ] && cat >/dev/null || exit 254\n' >/usr/local/bin/aws
+printf '#!/bin/sh\necho "aws $*" >>/tmp/aws-calls\ncase $1 in s3) cat >/dev/null ;; ecr) exit 254 ;; esac\n' >/usr/local/bin/aws
 chmod +x /usr/local/bin/aws
 mkdir -p /var/lib/culprit /var/www/acme /etc/nginx/tls /var/log/nginx
-rm -f /var/lib/culprit/*
+rm -f /var/lib/culprit/* /tmp/aws-calls
 cat >/etc/culprit.env <<EOF
 AWS_REGION=ap-south-1
 ECR_REPO=$repo
@@ -99,4 +99,19 @@ say "disk: only the live version and its rollback target are kept"
 expect "images" "$(docker images $repo --format '{{.Tag}}' | sort | xargs)" "$v1 $wrong"
 expect "containers" "$(docker ps -aq --filter name=culprit- | wc -l)" 1
 grep -q 'aws s3 cp - s3://drill/backups/' /tmp/aws-calls && echo "ok   each deploy wrote a backup"
+grep -q 'metric-name BackupSuccess --value 1' /tmp/aws-calls && echo "ok   backup heartbeat sent"
+
+say "certificate: what the expiry alarm sees"
+cert_days() { culprit-cert >/dev/null 2>&1 || true; grep -o 'CertDaysLeft --value .*' /tmp/aws-calls | tail -1; }
+mkdir -p /opt/certbot/bin && printf '#!/bin/sh\nexit 1\n' >/opt/certbot/bin/certbot && chmod +x /opt/certbot/bin/certbot
+expect "issuing fails, self-signed served" "$(cert_days)" "CertDaysLeft --value 0"
+openssl req -x509 -newkey rsa:2048 -nodes -days 9 -subj /CN=ca -keyout /tmp/ca.key -out /tmp/ca.pem 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout /tmp/leaf.key -out /tmp/leaf.csr 2>/dev/null
+mkdir -p /etc/letsencrypt/live/localhost
+openssl x509 -req -in /tmp/leaf.csr -CA /tmp/ca.pem -CAkey /tmp/ca.key -CAcreateserial -days 10 \
+  -out /etc/letsencrypt/live/localhost/fullchain.pem 2>/dev/null
+sleep 1 # so that strictly less than 10 days are left
+cp /tmp/leaf.key /etc/letsencrypt/live/localhost/privkey.pem
+expect "renewal failing, 10-day certificate" "$(cert_days)" "CertDaysLeft --value 9"
+expect "site on the new certificate" "$(code)" 200
 printf '\nall drills passed\n'
