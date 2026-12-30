@@ -41,9 +41,6 @@ export default function RootLayout({
               Incidents
             </Link>
           </nav>
-          <span className="ml-auto text-xs text-zinc-600 font-mono">
-            simulation data · harness v1
-          </span>
         </header>
         <main className="flex-1">{children}</main>
       </body>

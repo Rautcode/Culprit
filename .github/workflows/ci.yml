@@ -76,6 +76,13 @@ jobs:
         run: |
           python scripts/export_incidents.py
           git diff --exit-code apps/web/lib/incidents.json
+      - name: API container, from signed webhook to verdict
+        run: |
+          docker build -q -t culprit-api:ci services/correlation-engine
+          docker run -d --name api --network host \
+            -e POSTGRES_DSN -e GITHUB_WEBHOOK_SECRET=local-github-secret \
+            -e ALERTMANAGER_TOKEN=local-alert-token -e API_TOKEN=local-api-token-1 culprit-api:ci
+          python scripts/api_smoke.py || { docker logs api; exit 1; }
       - name: Golden-set metrics report
         # The v1.0 Evaluation Metrics (per-layer + per-rule precision),
         # rendered into the run summary; nonzero exit if the RAG layer

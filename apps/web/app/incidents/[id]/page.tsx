@@ -1,11 +1,9 @@
 import { notFound } from "next/navigation";
-import { allIncidents, getIncident } from "@/lib/data";
+import { getIncident } from "@/lib/data";
 import type { RCACandidate } from "@/lib/types";
-import { SeverityDot, ConfidenceBar } from "../ui";
+import { SeverityDot, ConfidenceBar, utc } from "../ui";
 
-export function generateStaticParams() {
-  return allIncidents().map((incident) => ({ id: incident.id }));
-}
+export const dynamic = "force-dynamic";
 
 export default async function IncidentDetail({
   params,
@@ -13,7 +11,7 @@ export default async function IncidentDetail({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const incident = getIncident(id);
+  const incident = await getIncident(decodeURIComponent(id));
   if (!incident) notFound();
 
   return (
@@ -29,7 +27,7 @@ export default async function IncidentDetail({
         <p className="mt-1 text-sm text-zinc-500">
           <span className="font-mono">{incident.service}</span>
           {" · opened "}
-          {new Date(incident.opened_at).toLocaleString()}
+          {utc(incident.opened_at)}
           {" · severity "}
           {incident.severity}
         </p>
@@ -39,16 +37,13 @@ export default async function IncidentDetail({
         {/* Timeline pane */}
         <section className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4">
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-400">
-            Timeline
+            Timeline (UTC)
           </h2>
           <ol className="space-y-2">
             {incident.timeline.map((event, i) => (
               <li key={i} className="flex gap-3 text-sm">
                 <span className="w-16 shrink-0 font-mono text-xs text-zinc-500">
-                  {new Date(event.occurred_at).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {utc(event.occurred_at, "time")}
                 </span>
                 <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-400">
                   {event.type.replace("_", " ")}
@@ -64,6 +59,12 @@ export default async function IncidentDetail({
           <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">
             Root cause candidates
           </h2>
+          {incident.rca_candidates.length === 0 && (
+            <p className="rounded-lg border border-zinc-800 p-4 text-sm text-zinc-400">
+              No recorded change in the two hours before this alert is linked to
+              it. The cause may be something Culprit wasn&apos;t told about.
+            </p>
+          )}
           {incident.rca_candidates.map((candidate) => (
             <Candidate key={candidate.deploy_id} candidate={candidate} />
           ))}
@@ -80,7 +81,7 @@ export default async function IncidentDetail({
                 run it.
               </p>
             </div>
-          ) : (
+          ) : incident.rca_candidates.length > 0 && (
             <div className="rounded-lg border border-zinc-800 p-4">
               <h3 className="text-sm font-semibold text-zinc-300">No proposed fix</h3>
               <p className="mt-1 text-xs text-zinc-500">
@@ -110,10 +111,7 @@ function Candidate({ candidate }: { candidate: RCACandidate }) {
         <span className="font-mono text-sm text-zinc-100">{candidate.deploy_id}</span>
         <span className="text-xs text-zinc-500">
           {candidate.service} · by {candidate.deployed_by} ·{" "}
-          {new Date(candidate.occurred_at).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
+          {utc(candidate.occurred_at, "time")}
         </span>
         <span className="ml-auto font-mono text-sm text-zinc-200">{pct}%</span>
       </div>

@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/Rautcode/Culprit/actions/workflows/ci.yml/badge.svg)](https://github.com/Rautcode/Culprit/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
-![tests 89 passing](https://img.shields.io/badge/tests-89%20passing-brightgreen)
+![tests 115 passing](https://img.shields.io/badge/tests-115%20passing-brightgreen)
 ![precision@1 100%](https://img.shields.io/badge/golden--set%20precision%401-100%25-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 
@@ -97,8 +97,8 @@ credentials, not code. CI runs on every push (see `.github/workflows/ci.yml`).
 | 9 | Kubernetes Deployment | 🟡 container + Helm chart kind-verified in CI; EC2 host with HTTPS, releases and rollback written ([runbook](infra/terraform/environments/ec2/README.md)), `apply` pending; EKS deferred ([ADR 0003](docs/adr/0003-ec2-interim-host.md)) |
 | 10 | CI + automated evaluation | ✅ regression suite = golden-set eval, precision@1 gate, per-layer + per-rule metrics report |
 
-**89 tests green** locally, plus a 14-test Postgres/pgvector suite that runs
-against a real database in CI — 103 in total. The regression suite doubles as the golden-set
+**115 tests green** locally, plus 37 more that need Postgres and run against a
+real database in CI — 152 in total. The regression suite doubles as the golden-set
 evaluation: every scenario is a ground-truthed incident, and CI gates
 precision@1 = 100% (top candidate == injected cause) plus the full
 expectation set — confidence floors, rule hits, evidence citations, decoy
@@ -173,6 +173,24 @@ offline. `--explain` adds an LLM narrative on top (needs ANTHROPIC_API_KEY
 `python -m correlation_engine.cli diagnose --help`.
 A runnable worked example (with the exact file shapes) is in
 [examples/sample-incident/](examples/sample-incident/).
+
+Live API — a GitHub deploy webhook and an Alertmanager alert in, a verdict out
+([ADR 0004](docs/adr/0004-python-api-in-process.md)). The smoke test sends both
+with real signatures and checks the answer:
+
+```
+docker compose up -d --build postgres api
+python scripts/api_smoke.py
+```
+
+To see that incident in the web UI, start it with the API's address:
+
+```
+cd apps/web && npm ci
+CULPRIT_API_URL=http://localhost:8000 CULPRIT_API_TOKEN=local-api-token-1 npm run dev
+```
+
+Not deployed yet, and no real system sends to it yet.
 
 Golden-set evaluation — per-layer and per-rule precision (the same report
 CI publishes into every run's summary):

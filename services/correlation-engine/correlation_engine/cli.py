@@ -163,6 +163,15 @@ def _parse_ts(value: str, what: str) -> datetime:
         raise SystemExit(f"input error: {what} is not an ISO-8601 timestamp: {value!r}")
 
 
+def load_edges(path: str) -> tuple[ServiceEdge, ...]:
+    edges = []
+    for j, item in enumerate(_load_json(path)):
+        if not isinstance(item, dict) or "from" not in item or "to" not in item:
+            raise SystemExit(f"input error: {path} entry {j}: each edge needs 'from' and 'to'")
+        edges.append(ServiceEdge(item["from"], item["to"], item.get("type", "depends_on")))
+    return tuple(edges)
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
     deploys: list[DeployEvent] = []
     seen_ids: set[str] = set()
@@ -203,15 +212,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
                 f"input error: {args.events_file} — expected `kubectl get events -o json` "
                 f"output or a list of Event objects ({type(exc).__name__})")
 
-    edges = ()
-    if args.edges_file:
-        parsed_edges = []
-        for j, item in enumerate(_load_json(args.edges_file)):
-            if not isinstance(item, dict) or "from" not in item or "to" not in item:
-                raise SystemExit(
-                    f"input error: {args.edges_file} entry {j}: each edge needs 'from' and 'to'")
-            parsed_edges.append(ServiceEdge(item["from"], item["to"], item.get("type", "depends_on")))
-        edges = tuple(parsed_edges)
+    edges = load_edges(args.edges_file) if args.edges_file else ()
 
     alert = AlertEvent(
         id="alert-cli-1",

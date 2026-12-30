@@ -3,9 +3,7 @@
 Build step 2 (Evidence Collection, SPEC_VERSION.md). Phase 1 sources only:
 GitHub deployments, Alertmanager alerts, Kubernetes events
 (docs/10-roadmap.md). Each adapter is a pure function from one raw payload
-to schema events; transport (HTTP server, collector agent) is deliberately
-absent — that's the Go ingestion-api's job in Phase 2, per the
-collapsed-monolith note in docs/03-architecture.md. Keeping normalization
+to schema events; transport is api.py's job (ADR 0004). Keeping normalization
 pure means the harness and tests drive the exact code production will use.
 
 Timestamps: adapters emit timezone-aware UTC datetimes (webhook payloads
@@ -14,13 +12,15 @@ never mix inside one bundle.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from ..harness.schema import AlertEvent, DeployEvent, K8sEvent
 
 
 def _ts(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    # One naive timestamp would make every later comparison raise.
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def parse_github_deployment(payload: dict) -> DeployEvent:
@@ -54,13 +54,16 @@ def parse_alertmanager(payload: dict) -> tuple[AlertEvent, ...]:
         if alert.get("status") != "firing":
             continue
         labels = alert.get("labels", {})
+        fired_at = _ts(alert["startsAt"])
         events.append(
             AlertEvent(
-                id=f"am-{alert['fingerprint']}",
+                # The fingerprint only identifies the labels: without the start
+                # time, the same alert firing again next week is a "duplicate".
+                id=f"am-{alert['fingerprint']}-{int(fired_at.timestamp())}",
                 service=labels.get("service", "unknown"),
                 title=alert.get("annotations", {}).get("summary") or labels.get("alertname", "unknown alert"),
                 severity=labels.get("severity", "unknown"),
-                fired_at=_ts(alert["startsAt"]),
+                fired_at=fired_at,
             )
         )
     return tuple(events)
