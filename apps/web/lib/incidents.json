@@ -1895,7 +1895,7 @@
           }
         }
       ],
-      "proposed_remediation": "flag_revert:new-pricing-engine"
+      "proposed_remediation": null
     },
     {
       "id": "missing_metrics",

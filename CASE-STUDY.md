@@ -7,7 +7,7 @@
 >
 > **The hard part:** not calling an LLM. Making an AI system whose
 > conclusions are *deterministic, auditable, and safe to act on* — where the
-> language model explains, and provably cannot invent.
+> language model explains, but cannot change the ranking.
 >
 > **Status (stated the way the whole project is):** the core loop is built,
 > tested, and CI-verified end to end; cloud deploy and live API calls are
@@ -72,9 +72,11 @@ deterministic:
 - A **confidence score** decomposes into `rules · history · LLM`, and the
   LLM's contribution is **hard-capped at ±15%**. It can nuance a number; it
   cannot manufacture certainty.
-- An **evidence-grounding guardrail**: every fact the LLM cites is validated
-  against the real evidence objects before it's shown. An invented citation
-  is stripped and flagged, and the model's confidence adjustment is zeroed.
+- An **evidence-grounding guardrail**: the LLM must cite real evidence for the
+  change it blames, and every name and number in its text must appear in the
+  evidence. If any check fails, its text is withheld and its confidence
+  adjustment is zeroed. The checks are mechanical: a wrong cause told in plain
+  words still passes, which is why the ranking never depends on the LLM.
 
 The result: the system produces a correct, evidence-backed answer *even if
 the LLM call fails, times out, or is switched off entirely.* That's the

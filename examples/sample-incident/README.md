@@ -89,5 +89,5 @@ resolved them. See [SETUP.md](../../SETUP.md) Tier 1.
 ## Add an AI explanation
 
 With `ANTHROPIC_API_KEY` set and the `ai-reasoning` package installed, add
-`--explain` for a narrated verdict — bounded by the grounding guardrail so
-it can't overclaim.
+`--explain` for a narrated verdict — withheld if it cites
+nothing or states a name or number that isn't in the evidence.

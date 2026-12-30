@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "services" / "correlation-engine"))
 
 from correlation_engine.harness.scenarios import ALL_SCENARIOS  # noqa: E402
 from correlation_engine.memory import IncidentMemory  # noqa: E402
-from correlation_engine.pipeline import run_scenario  # noqa: E402
+from correlation_engine.pipeline import propose_rollback, run_scenario  # noqa: E402
 
 
 def export() -> dict:
@@ -72,7 +72,11 @@ def export() -> dict:
                 for rank, c in enumerate(result.candidates, start=1)
                 for deploy in [next(d for d in scenario.evidence.deploys if d.id == c.deploy_id)]
             ],
-            "proposed_remediation": scenario.expected_rollback,
+            # Derived by the pipeline, never read from the scenario's answer key.
+            "proposed_remediation": propose_rollback(
+                next(d for d in scenario.evidence.deploys if d.id == result.top_candidate.deploy_id),
+                scenario.evidence,
+            ),
         })
     return {"incidents": incidents}
 

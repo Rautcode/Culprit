@@ -148,8 +148,9 @@ defaults to `claude-opus-4-8`).
   culprit diagnose --explain --alert-title "..." --alert-service ... \
     --fired-at ... --deploys-file ...
   ```
-  Verify: an `AI EXPLANATION` section appears; any citation the model
-  invents is stripped and flagged, and confidence stays within ±15% of the
+  Verify: an `AI EXPLANATION` section appears; if the model
+  cites or states something that isn't in the evidence, the section says
+  `WITHHELD` and why instead. Confidence stays within ±15% of the
   deterministic value (the guardrail, visible in the output).
 
 - [ ] **Rehearse it before showing a partner.** This exact command is

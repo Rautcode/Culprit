@@ -69,6 +69,8 @@ def test_explain_strips_hallucinated_citation_and_flags_it(monkeypatch, deploys_
     out = capsys.readouterr().out
     assert "guardrail stripped ungrounded citations: a-log-line-that-does-not-exist" in out
     assert "NOT boosted" in out                # ungrounded → confidence not boosted
+    assert "AI EXPLANATION WITHHELD" in out
+    assert "Pool size dropped." not in out     # the model's text is not shown
 
 
 def test_no_explain_flag_leaves_output_untouched(monkeypatch, deploys_file, capsys):

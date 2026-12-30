@@ -285,10 +285,13 @@ a model said so.
   citation in the LLM's `evidence` output is validated against the actual
   evidence objects returned by the Rule Engine, Knowledge Graph, and tool
   calls in that request — a citation that doesn't match a real evidence
-  object is stripped and the candidate's `llm_calibration` component is
-  zeroed out for that response. This is the single most important guardrail
-  in the system: it's the mechanical enforcement of "the LLM explains, it
-  doesn't invent."
+  object is stripped, the candidate's `llm_calibration` component is
+  zeroed out for that response, and the model's text is replaced by the
+  deterministic summary. The same happens if it cites no evidence for the
+  candidate it picks, or if its prose contains a name or number absent from
+  the evidence. This is the single most important guardrail in the system,
+  and it has a limit: the check is lexical, so a wrong cause told in plain
+  words passes. The ranking therefore never depends on the model.
 - **Allow-listed actions only.** The agent can propose from
   `{helm_rollback, pr_revert, scale_deployment}` — never arbitrary shell/API
   calls. Expanding this set is a deliberate product decision per customer

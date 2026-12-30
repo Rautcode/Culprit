@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .harness.schema import EvidenceBundle, Scenario
+from .harness.schema import DeployEvent, EvidenceBundle, Scenario
 from .knowledge_graph import KnowledgeGraph
 from .memory import IncidentMemory
 from .ranking.confidence import ConfidenceBreakdown, compute_confidence
@@ -117,6 +117,18 @@ def rank_candidates(bundle: EvidenceBundle, graph: KnowledgeGraph, memory: Incid
         )
 
     return tuple(sorted(candidates, key=lambda c: c.confidence.composite, reverse=True))
+
+
+def propose_rollback(deploy: DeployEvent, bundle: EvidenceBundle) -> str | None:
+    """The action that undoes `deploy`, read off its own change record, or
+    None when it left nothing to roll back to (console edits, feature flags).
+    Only actions on the v1 allow-list (docs/07 "Guardrails"); never executed.
+    ponytail: assumes the previous Helm revision was healthy."""
+    if deploy.source == "helm":
+        for release in bundle.helm_releases:
+            if (release.service, release.occurred_at) == (deploy.service, deploy.occurred_at) and release.revision > 1:
+                return f"helm_rollback:{deploy.service}:{release.revision - 1}"
+    return f"pr_revert:{deploy.service}:{deploy.git_sha}" if deploy.git_sha else None
 
 
 def run_scenario(scenario: Scenario, memory: IncidentMemory | None = None) -> RCAResult:

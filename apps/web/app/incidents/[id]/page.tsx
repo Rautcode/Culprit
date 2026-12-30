@@ -68,15 +68,24 @@ export default async function IncidentDetail({
             <Candidate key={candidate.deploy_id} candidate={candidate} />
           ))}
 
-          {incident.proposed_remediation && (
+          {incident.proposed_remediation ? (
             <div className="rounded-lg border border-emerald-900/60 bg-emerald-950/20 p-4">
               <h3 className="text-sm font-semibold text-emerald-300">Proposed fix</h3>
               <code className="mt-1 block font-mono text-sm text-emerald-200">
                 {incident.proposed_remediation}
               </code>
               <p className="mt-2 text-xs text-zinc-500">
-                Propose-only in Phase 1 — execution requires the guardrailed
-                remediation service and human approval (docs/10-roadmap.md).
+                Undoes candidate #1, using its own commit or Helm revision. Only as
+                right as that ranking: check the evidence first. Culprit doesn&apos;t
+                run it.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-zinc-800 p-4">
+              <h3 className="text-sm font-semibold text-zinc-300">No proposed fix</h3>
+              <p className="mt-1 text-xs text-zinc-500">
+                Candidate #1 left no commit or Helm revision to roll back to, so it
+                has to be undone where it was made.
               </p>
             </div>
           )}
