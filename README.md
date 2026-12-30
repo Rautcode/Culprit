@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/Rautcode/Culprit/actions/workflows/ci.yml/badge.svg)](https://github.com/Rautcode/Culprit/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
-![tests 55 passing](https://img.shields.io/badge/tests-55%20passing-brightgreen)
+![tests 89 passing](https://img.shields.io/badge/tests-89%20passing-brightgreen)
 ![precision@1 100%](https://img.shields.io/badge/golden--set%20precision%401-100%25-brightgreen)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 
@@ -21,7 +21,9 @@ the longest segment of a typical incident timeline.
 
 **How it's different:** the correlation is **deterministic** (a Rule Engine
 + Knowledge Graph produce cited evidence and a defensible score); an LLM
-only *explains* on top, bounded so it provably cannot invent a conclusion.
+only *explains* on top. It cannot change the ranking, and its text is withheld
+if it cites nothing or states a name or number the evidence doesn't contain.
+That check can't prove its reasoning right, so the output says so.
 The system gives a correct, evidence-backed answer even with the LLM
 switched off entirely. → [the case study](CASE-STUDY.md) for the full story.
 
@@ -92,11 +94,11 @@ credentials, not code. CI runs on every push (see `.github/workflows/ci.yml`).
 | 6 | RAG Retrieval | ✅ incident memory, two-sided precedent |
 | 7 | LLM Explanation Layer | ✅ bounded reasoning behind the grounding guardrail |
 | 8 | Web UI | ✅ Incident List + Detail on real pipeline output |
-| 9 | Kubernetes Deployment | 🟡 container + Helm chart kind-verified in CI; EKS/ECR/OIDC Terraform written + CI-validated, `apply` pending AWS credentials |
+| 9 | Kubernetes Deployment | 🟡 container + Helm chart kind-verified in CI; EC2 host with HTTPS, releases and rollback written ([runbook](infra/terraform/environments/ec2/README.md)), `apply` pending; EKS deferred ([ADR 0003](docs/adr/0003-ec2-interim-host.md)) |
 | 10 | CI + automated evaluation | ✅ regression suite = golden-set eval, precision@1 gate, per-layer + per-rule metrics report |
 
-**55 tests green** locally, plus a 14-test Postgres/pgvector suite that runs
-against a real database in CI — 69 in total. The regression suite doubles as the golden-set
+**89 tests green** locally, plus a 14-test Postgres/pgvector suite that runs
+against a real database in CI — 103 in total. The regression suite doubles as the golden-set
 evaluation: every scenario is a ground-truthed incident, and CI gates
 precision@1 = 100% (top candidate == injected cause) plus the full
 expectation set — confidence floors, rule hits, evidence citations, decoy
@@ -153,6 +155,8 @@ ALERT [high] orders-service: database deadlock errors spiking
    #2  deploy-0rd3r5  (orders-service, by felix)   ← same-service decoy, ranked below
      improve order search pagination
      confidence 16%  (rules 32% · history 0% · llm +0%)
+
+proposed fix for #1 (not executed): pr_revert:billing-service:dead10
 
 GROUND TRUTH: deploy-dead10 — pipeline verdict is correct.
 ```
@@ -228,7 +232,7 @@ the Status table above.
 | Incident memory | **PostgreSQL + pgvector** | both lexical & vector backends, CI-tested on real PG |
 | Web UI | **Next.js 16 / TypeScript / Tailwind** | Incident List + Detail, prerendered |
 | Packaging & deploy | **Docker · Helm · Kubernetes** (kind-verified in CI) | container + chart deploy proven on a live cluster |
-| Cloud infra | **Terraform · AWS EKS/ECR** (OIDC keyless CI) | written + `terraform validate`-clean; `apply` pending creds |
+| Cloud infra | **Terraform · AWS EC2/ECR/SSM/CloudWatch** (OIDC keyless CI); EKS deferred | written, `validate`-clean, deploy and rollback drilled in CI; not applied to a real account yet |
 | CI/CD | **GitHub Actions** | golden-set eval gate, real-PG tests, kind deploy, TF validate |
 | Backend services | **Go** module (ingestion, timeline, remediation, …) | scaffold — boundaries defined, bodies are Phase 2 |
 

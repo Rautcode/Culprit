@@ -48,7 +48,7 @@ from .harness.scenarios import ALL_SCENARIOS, get
 from .harness.schema import AlertEvent, DeployEvent, EvidenceBundle, ServiceEdge
 from .knowledge_graph import KnowledgeGraph
 from .memory import IncidentMemory
-from .pipeline import RCAResult, build_timeline, rank_candidates, run_scenario
+from .pipeline import RCAResult, build_timeline, propose_rollback, rank_candidates, run_scenario
 from .collection.adapters import parse_k8s_event
 
 
@@ -59,10 +59,18 @@ def _ts(value: str) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-def _print_result(result: RCAResult, deploys: dict[str, DeployEvent]) -> None:
+def _print_omitted(result: RCAResult, deploys: dict[str, DeployEvent]) -> None:
+    omitted = len(deploys) - len(result.candidates)
+    if omitted:
+        print(f"\n{omitted} change(s) omitted: outside the correlation window, or nothing links them to the alert.")
+
+
+def _print_result(result: RCAResult, bundle: EvidenceBundle) -> None:
+    deploys = {d.id: d for d in bundle.deploys}
     if not result.candidates:
         print("No candidate changes found in the correlation window.")
-        print("Either no deploys/changes were supplied, or none fall near the alert.")
+        print("No supplied change both precedes the alert within the window and has linking evidence.")
+        _print_omitted(result, deploys)
         return
 
     print("\n=== ROOT CAUSE CANDIDATES ===")
@@ -86,6 +94,11 @@ def _print_result(result: RCAResult, deploys: dict[str, DeployEvent]) -> None:
                 )
         if "alerts_correlated" in candidate.evidence:
             print(f"       - explains {candidate.evidence['alerts_correlated']} alert(s) in this incident")
+
+    fix = propose_rollback(deploys[result.top_candidate.deploy_id], bundle)
+    print(f"\nproposed fix for #1 (not executed): {fix or 'none, this change left no commit or Helm revision to roll back to'}")
+
+    _print_omitted(result, deploys)
 
     print("\n=== TIMELINE ===")
     for event in result.timeline:
@@ -120,14 +133,14 @@ def cmd_demo(args: argparse.Namespace) -> int:
     print(f"  {scenario.description}\n")
     for alert in scenario.evidence.alerts:
         print(f"ALERT [{alert.severity}] {alert.title}")
-    _print_result(result, {d.id: d for d in scenario.evidence.deploys})
+    _print_result(result, scenario.evidence)
 
     top = result.top_candidate
     verdict = "correct" if top.deploy_id == scenario.ground_truth.root_cause_deploy_id else "WRONG"
     print(f"\nGROUND TRUTH: {scenario.ground_truth.root_cause_deploy_id} — pipeline verdict is {verdict}.")
     print(f"  ({scenario.ground_truth.explanation})")
     if scenario.expected_rollback:
-        print(f"  proposed fix: {scenario.expected_rollback}")
+        print(f"  known fix: {scenario.expected_rollback}")
     return 0 if verdict == "correct" else 1
 
 
@@ -152,13 +165,22 @@ def _parse_ts(value: str, what: str) -> datetime:
 
 def cmd_diagnose(args: argparse.Namespace) -> int:
     deploys: list[DeployEvent] = []
+    seen_ids: set[str] = set()
     for i, item in enumerate(_load_json(args.deploys_file)):
         if not isinstance(item, dict) or "service" not in item or "occurred_at" not in item:
             raise SystemExit(
                 f"input error: {args.deploys_file} entry {i}: each deploy needs "
                 "'service' and 'occurred_at'")
+        # A monorepo commit deploys several services under one sha; results
+        # are looked up by id, so ids must be unique.
+        deploy_id = item.get("id") or item.get("sha") or f"deploy-{i}"
+        if deploy_id in seen_ids:
+            deploy_id = f"{deploy_id}@{item['service']}"
+        if deploy_id in seen_ids:
+            deploy_id = f"{deploy_id}#{i}"
+        seen_ids.add(deploy_id)
         deploys.append(DeployEvent(
-            id=item.get("id") or item.get("sha") or f"deploy-{i}",
+            id=deploy_id,
             service=item["service"],
             source=item.get("source", "import"),
             git_sha=item.get("sha"),
@@ -209,7 +231,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
             timeline=build_timeline(bundle),
         )
         print(f"ALERT [{alert.severity}] {alert.title}  (service: {alert.service})")
-        _print_result(result, {d.id: d for d in deploys})
+        _print_result(result, bundle)
         if memory is None:
             print("\nNote: running without incident memory — precedent scoring is off.")
             print("Pass --memory-dsn (and record confirmed incidents with `culprit learn`)")
@@ -261,7 +283,10 @@ def _explain_and_print(result: RCAResult) -> None:
     if explanation is None:
         return
 
-    print("\n=== AI EXPLANATION (grounded in the evidence above) ===")
+    if explanation.grounded:
+        print("\n=== AI EXPLANATION (names, numbers and citations checked; the reasoning is the model's) ===")
+    else:
+        print("\n=== AI EXPLANATION WITHHELD ===")
     print(explanation.narrative)
     if explanation.confidence is not None:
         print(
@@ -275,8 +300,7 @@ def _explain_and_print(result: RCAResult) -> None:
         print("guardrail stripped ungrounded citations: "
               f"{', '.join(explanation.stripped_citations)}")
     if not explanation.grounded:
-        print("(explanation not fully grounded — confidence NOT boosted; "
-              "the deterministic verdict is authoritative)")
+        print("(confidence NOT boosted; the deterministic verdict is authoritative)")
 
 
 @contextlib.contextmanager

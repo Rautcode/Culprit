@@ -70,9 +70,9 @@ question you actually have at 2am is 'can I trust it enough to act.' So
 watch what this one is *not* allowed to do. The narration is on top of the
 same deterministic evidence you already saw — and its confidence adjustment
 is capped: see `LLM adjustment ±N%, bounded to ±15%`. It can nuance the
-number, it can't manufacture certainty. And every fact it cites is checked
-against the real evidence objects — anything it invents shows up on the
-`guardrail stripped ungrounded citations` line and gets thrown out. The
+number, it can't manufacture certainty. And every citation, name and number is checked against the
+real evidence — if one isn't there, you see `AI EXPLANATION WITHHELD` and the
+reason, not the text. It can still reason badly in plain words, so the
 deterministic verdict is what's authoritative; the model explains it, it
 doesn't get to overrule it."
 

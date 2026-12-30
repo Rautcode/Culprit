@@ -11,7 +11,7 @@ makes the project what it is.
   decisions) → [docs/](docs/) (the design set).
 - **The core idea you must not break:** the correlation is *deterministic*.
   A Rule Engine + Knowledge Graph produce the verdict with cited evidence;
-  the LLM only explains, bounded so it cannot invent. Contributions that
+  the LLM only explains and never changes the ranking. Contributions that
   move causal reasoning into the LLM will be declined — see
   [docs/07-ai-architecture.md](docs/07-ai-architecture.md).
 

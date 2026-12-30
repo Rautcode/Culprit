@@ -148,8 +148,9 @@ defaults to `claude-opus-4-8`).
   culprit diagnose --explain --alert-title "..." --alert-service ... \
     --fired-at ... --deploys-file ...
   ```
-  Verify: an `AI EXPLANATION` section appears; any citation the model
-  invents is stripped and flagged, and confidence stays within ±15% of the
+  Verify: an `AI EXPLANATION` section appears; if the model
+  cites or states something that isn't in the evidence, the section says
+  `WITHHELD` and why instead. Confidence stays within ±15% of the
   deterministic value (the guardrail, visible in the output).
 
 - [ ] **Rehearse it before showing a partner.** This exact command is
@@ -161,7 +162,14 @@ defaults to `claude-opus-4-8`).
 
 ---
 
-## Tier 4 — Cloud deployment (AWS EKS) 🔑
+## Tier 4 — Cloud deployment (AWS EC2) 🔑
+
+The current path: one EC2 instance with HTTPS, releases from GitHub Actions,
+alarms and backups. Follow
+[infra/terraform/environments/ec2/README.md](infra/terraform/environments/ec2/README.md).
+EKS (Tier 4b) is deferred on cost ([ADR 0003](docs/adr/0003-ec2-interim-host.md)).
+
+## Tier 4b — Cloud deployment (AWS EKS), deferred 🔑
 
 Unlocks: the app running on a real cluster, reachable, deployed by CI.
 Everything is written and `terraform validate`-clean; only `apply` is
@@ -178,18 +186,8 @@ returns `InvalidClientTokenId` on this machine — that is the gate).
   terraform apply
   ```
 
-- [ ] **Wire CI to the cluster** (values are `terraform output`s)
-  ```
-  gh variable set AWS_ROLE_ARN     -b "$(terraform output -raw github_deploy_role_arn)"
-  gh variable set AWS_REGION       -b ap-south-1
-  gh variable set EKS_CLUSTER_NAME -b "$(terraform output -raw cluster_name)"
-  ```
-  Setting `AWS_ROLE_ARN` is the switch that activates
-  `.github/workflows/deploy.yml` (inert until then).
-
-- [ ] **Deploy** — push to `apps/web/**` or run the `deploy` workflow
-  manually (type `deploy` to confirm). Verify: the workflow's rollout step
-  lists a Ready deployment.
+- [ ] **Deploy** — `deploy.yml` targets EC2 now; restore its Helm step from
+  git history first (ADR 0003).
 
 - [ ] **Migrate Terraform state** to S3 + DynamoDB lock (see `backend.tf`)
   the moment a second operator exists.

@@ -19,7 +19,7 @@ def test_cosine_similarity_bounds():
 def test_learn_and_retrieve():
     memory = IncidentMemory()
     memory.learn_from_scenario(get("pool_exhaustion"))
-    matches = memory.most_similar("DB connection pool exhausted after connectionPoolSize change")
+    matches = memory.match("DB connection pool exhausted", "checkout-service reduce db.connectionPoolSize 50 -> 10")
     assert matches, "expected a retrieval hit"
     similarity, incident = matches[0]
     assert incident.incident_id == "pool_exhaustion"

@@ -1,0 +1,3 @@
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+17 3 * * * root culprit-backup
+43 */12 * * * root culprit-cert >/dev/null

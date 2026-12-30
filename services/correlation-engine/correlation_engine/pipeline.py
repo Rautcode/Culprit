@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .harness.schema import EvidenceBundle, Scenario
+from .harness.schema import DeployEvent, EvidenceBundle, Scenario
 from .knowledge_graph import KnowledgeGraph
 from .memory import IncidentMemory
 from .ranking.confidence import ConfidenceBreakdown, compute_confidence
-from .ranking.rules import RULES, TOTAL_WEIGHT, is_observability_alert
+from .ranking.rules import RULES, TIME_WINDOW_SECONDS, TOTAL_WEIGHT, is_observability_alert
 
 
 @dataclass(frozen=True)
@@ -56,9 +56,17 @@ def rank_candidates(bundle: EvidenceBundle, graph: KnowledgeGraph, memory: Incid
     # exactly to the old per-alert scoring.
     candidates = []
     for deploy in bundle.deploys:
+        # A cause precedes its effect: a deploy is only scored against alerts
+        # that fired at or after it, and is only a candidate if at least one
+        # of those is inside the correlation window (docs/07). Enforced here,
+        # not per rule, so keyword or precedent evidence can't outvote time.
+        preceded = [a for a in bundle.alerts if a.fired_at >= deploy.occurred_at]
+        if not any((a.fired_at - deploy.occurred_at).total_seconds() <= TIME_WINDOW_SECONDS for a in preceded):
+            continue
+
         weighted_sum = 0.0
         best_per_rule: dict[str, tuple[float, dict]] = {}
-        for alert in bundle.alerts:
+        for alert in preceded:
             for rule in RULES:
                 score, rule_evidence = rule.evaluate(alert, deploy, bundle, graph, memory)
                 weighted_sum += score * rule.weight
@@ -73,7 +81,7 @@ def rank_candidates(bundle: EvidenceBundle, graph: KnowledgeGraph, memory: Incid
             # to (same service or graph-coupled) — the storm-grouping signal
             # the UI/LLM layers cite ("explains 4 of 4 alerts").
             evidence["alerts_correlated"] = sum(
-                1 for alert in bundle.alerts
+                1 for alert in preceded
                 if alert.service == deploy.service
                 or graph.coupling(alert.service, deploy.service) is not None
                 or (is_observability_alert(alert) and graph.monitors(deploy.service, alert.service))
@@ -86,7 +94,7 @@ def rank_candidates(bundle: EvidenceBundle, graph: KnowledgeGraph, memory: Incid
         # without the evidence layers that justify it.
         rag_score = 0.0
         if memory is not None:
-            alerts_text = " ".join(alert.title for alert in bundle.alerts)
+            alerts_text = " ".join(alert.title for alert in preceded)
             matches = memory.match(alerts_text, f"{deploy.service} {deploy.diff_summary}")
             if matches:
                 rag_score = min(1.0, matches[0][0])
@@ -96,6 +104,8 @@ def rank_candidates(bundle: EvidenceBundle, graph: KnowledgeGraph, memory: Incid
                 ]
 
         confidence = compute_confidence(rule_score=rule_score, rag_score=rag_score)
+        if confidence.composite == 0:
+            continue  # nothing links this change to the incident
         candidates.append(
             RCACandidate(
                 deploy_id=deploy.id,
@@ -107,6 +117,18 @@ def rank_candidates(bundle: EvidenceBundle, graph: KnowledgeGraph, memory: Incid
         )
 
     return tuple(sorted(candidates, key=lambda c: c.confidence.composite, reverse=True))
+
+
+def propose_rollback(deploy: DeployEvent, bundle: EvidenceBundle) -> str | None:
+    """The action that undoes `deploy`, read off its own change record, or
+    None when it left nothing to roll back to (console edits, feature flags).
+    Only actions on the v1 allow-list (docs/07 "Guardrails"); never executed.
+    ponytail: assumes the previous Helm revision was healthy."""
+    if deploy.source == "helm":
+        for release in bundle.helm_releases:
+            if (release.service, release.occurred_at) == (deploy.service, deploy.occurred_at) and release.revision > 1:
+                return f"helm_rollback:{deploy.service}:{release.revision - 1}"
+    return f"pr_revert:{deploy.service}:{deploy.git_sha}" if deploy.git_sha else None
 
 
 def run_scenario(scenario: Scenario, memory: IncidentMemory | None = None) -> RCAResult:

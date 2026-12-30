@@ -1,5 +1,9 @@
 # dev environment — EKS + ECR + CI deploy role
 
+> **Deferred ([ADR 0003](../../../../docs/adr/0003-ec2-interim-host.md)).** The
+> live path is [`../ec2`](../ec2/README.md), and `deploy.yml` now targets it, so
+> the CI wiring below needs its Helm step restored first.
+
 The cloud half of build step 9 (docs/09-infrastructure.md). Provisions a
 small non-prod EKS cluster, an ECR repo for the web image, and the GitHub
 OIDC role that `.github/workflows/deploy.yml` assumes — no long-lived AWS

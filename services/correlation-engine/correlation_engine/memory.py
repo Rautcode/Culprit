@@ -37,7 +37,6 @@ from dataclasses import dataclass
 
 from .harness.schema import Scenario
 
-SIMILARITY_FLOOR = 0.2   # whole-text retrieval below this is noise
 PRECEDENT_FLOOR = 0.15   # symptom*change product below this must not score
 TOP_K = 3                # docs/07: retrieved precedents are capped at top-3
 
@@ -90,9 +89,6 @@ class ResolvedIncident:
             resolution=scenario.expected_rollback or "manual",
         )
 
-    def text(self) -> str:
-        return f"{self.title} {self.culprit_service} {self.root_cause_summary}"
-
 
 class IncidentMemory:
     def __init__(self) -> None:
@@ -127,17 +123,3 @@ class IncidentMemory:
             reverse=True,
         )
         return [(score, incident) for score, incident in scored[:k] if score >= PRECEDENT_FLOOR]
-
-    def most_similar(self, query: str, k: int = TOP_K) -> list[tuple[float, ResolvedIncident]]:
-        """Whole-text retrieval (used for generic lookup and, later, LLM
-        context injection) — one-sided, so gated by the higher floor."""
-        query_vector = _vectorize(query)
-        scored = sorted(
-            (
-                (_cosine(query_vector, _vectorize(incident.text())), incident)
-                for incident, _, _ in self._incidents.values()
-            ),
-            key=lambda pair: pair[0],
-            reverse=True,
-        )
-        return [(similarity, incident) for similarity, incident in scored[:k] if similarity >= SIMILARITY_FLOOR]

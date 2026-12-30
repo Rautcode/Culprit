@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Iterable
 
 from ..harness.schema import AlertEvent, DeployEvent, EvidenceBundle, K8sEvent, ServiceEdge
-from ..memory import PRECEDENT_FLOOR, SIMILARITY_FLOOR, TOP_K, IncidentMemory, ResolvedIncident
+from ..memory import PRECEDENT_FLOOR, TOP_K, IncidentMemory, ResolvedIncident
 from ..ranking.rules import TIME_WINDOW_SECONDS
 
 DEFAULT_ORG = "00000000-0000-0000-0000-000000000001"
@@ -204,7 +204,7 @@ class PgVectorIncidentMemory:
     """Incident memory scored by pgvector cosine, retrieval in SQL.
 
     Duck-type compatible with IncidentMemory (learn / learn_from_scenario /
-    match / most_similar / __len__). The two-sided precedent guardrail is
+    match / __len__). The two-sided precedent guardrail is
     preserved verbatim: score = symptom-similarity x change-similarity with
     PRECEDENT_FLOOR — that product exists because the leave-one-out
     regression caught title-boilerplate manufacturing false precedent, and
@@ -227,27 +227,25 @@ class PgVectorIncidentMemory:
         ).fetchone()[0]
 
     def learn(self, incident: ResolvedIncident) -> None:
-        title_vec, cause_vec, text_vec = self._embedder.embed([
+        title_vec, cause_vec = self._embedder.embed([
             incident.title,
             f"{incident.culprit_service} {incident.root_cause_summary}",
-            incident.text(),
         ])
         self._conn.execute(
             """INSERT INTO resolved_incidents
                    (org_id, incident_id, title, culprit_service, root_cause_summary, resolution,
-                    title_embedding, cause_embedding, text_embedding)
-               VALUES (%s, %s, %s, %s, %s, %s, %s::vector, %s::vector, %s::vector)
+                    title_embedding, cause_embedding)
+               VALUES (%s, %s, %s, %s, %s, %s, %s::vector, %s::vector)
                ON CONFLICT (org_id, incident_id) DO UPDATE SET
                    title = EXCLUDED.title,
                    culprit_service = EXCLUDED.culprit_service,
                    root_cause_summary = EXCLUDED.root_cause_summary,
                    resolution = EXCLUDED.resolution,
                    title_embedding = EXCLUDED.title_embedding,
-                   cause_embedding = EXCLUDED.cause_embedding,
-                   text_embedding = EXCLUDED.text_embedding""",
+                   cause_embedding = EXCLUDED.cause_embedding""",
             (self._org, incident.incident_id, incident.title, incident.culprit_service,
              incident.root_cause_summary, incident.resolution,
-             _vec(title_vec), _vec(cause_vec), _vec(text_vec)),
+             _vec(title_vec), _vec(cause_vec)),
         )
 
     def learn_from_scenario(self, scenario) -> None:
@@ -273,18 +271,4 @@ class PgVectorIncidentMemory:
                ORDER BY score DESC""",
             (_vec(symptom_vec), _vec(change_vec), self._org),
             k, PRECEDENT_FLOOR,
-        )
-
-    def most_similar(self, query: str, k: int = TOP_K):
-        (query_vec,) = self._embedder.embed([query])
-        if not any(query_vec):
-            return []
-        return self._scored(
-            """SELECT incident_id, title, culprit_service, root_cause_summary, resolution,
-                      1 - (text_embedding <=> %s::vector) AS score
-               FROM resolved_incidents
-               WHERE org_id = %s AND text_embedding IS NOT NULL
-               ORDER BY score DESC""",
-            (_vec(query_vec), self._org),
-            k, SIMILARITY_FLOOR,
         )

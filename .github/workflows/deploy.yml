@@ -1,35 +1,26 @@
-# Deploy to EKS — the cloud half of build step 9 (docs/09-infrastructure.md).
+# Release the web app: image to ECR, then culprit-deploy on the EC2 server.
 #
-# Inert until AWS is provisioned: every job is gated on the AWS_ROLE_ARN
-# repository variable, which is an OUTPUT of `terraform apply` in
-# infra/terraform/environments/dev (github_deploy_role_arn). Until that
-# variable is set, this workflow skips cleanly — no red X on a repo whose
-# owner hasn't stood up a cluster yet.
+# Automatic after CI passes on main. Manual: Actions > deploy > Run workflow,
+# with a 12-character version to redeploy it, or `rollback`.
 #
-# Keyless: authenticates via GitHub OIDC -> the IAM role Terraform created,
-# whose trust policy is pinned to this repo. No long-lived AWS keys in
-# repo secrets, ever.
-#
-# GitOps note: this pushes the image and bumps the Helm image tag. On a
-# cluster with ArgoCD installed, prefer committing the tag bump to git and
-# letting ArgoCD sync (infra/k8s/argocd/) — the direct `helm upgrade` here
-# is the bootstrap path before ArgoCD exists.
+# Inert until the AWS_ROLE_ARN repository variable is set (an output of
+# infra/terraform/environments/ec2). Keyless: GitHub OIDC, and the role only
+# trusts main. The server runs one fixed SSM document, not arbitrary commands.
 name: deploy
 
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
-      confirm:
-        description: 'Type "deploy" to confirm a real deploy to the dev cluster'
-        required: true
-  push:
-    branches: [main]
-    paths:
-      - "apps/web/**"
-      - "infra/helm/**"
+      version:
+        description: "Empty: build and deploy this commit. Or a 12-character version, or: rollback"
+        required: false
 
 concurrency:
-  group: deploy-dev
+  group: deploy-web
   cancel-in-progress: false
 
 permissions:
@@ -38,18 +29,31 @@ permissions:
 
 jobs:
   deploy:
-    name: build → ECR → EKS
+    name: build → ECR → EC2
     runs-on: ubuntu-latest
-    # Gate: no role configured (no cluster) => skip; manual runs require the
-    # typed confirmation so a stray dispatch can't ship.
+    # event == push: a pull request from a fork branch named "main" also
+    # triggers workflow_run, and must never deploy.
     if: >-
-      vars.AWS_ROLE_ARN != '' &&
-      (github.event_name != 'workflow_dispatch' || github.event.inputs.confirm == 'deploy')
+      vars.AWS_ROLE_ARN != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
-      CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME || 'culprit-dev' }}
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+      REQUESTED: ${{ inputs.version }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - name: Pick the version
+        run: |
+          version="${REQUESTED:-${COMMIT::12}}"
+          [[ $version =~ ^([0-9a-f]{12}|rollback)$ ]] || { echo "::error::version must be 12 hex characters or 'rollback'"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -59,32 +63,42 @@ jobs:
 
       - name: Login to ECR
         id: ecr
+        if: env.REQUESTED == ''
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Build and push image
+        if: env.REQUESTED == ''
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE: ${{ steps.ecr.outputs.registry }}/culprit-web:${{ env.VERSION }}
         run: |
-          IMAGE="$REGISTRY/culprit-web:${GITHUB_SHA::12}"
-          docker build -t "$IMAGE" apps/web
-          docker push "$IMAGE"
-          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-          echo "REPO=$REGISTRY/culprit-web" >> "$GITHUB_ENV"
-          echo "TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          # Tags are immutable, so re-running a commit reuses its image.
+          if aws ecr describe-images --repository-name culprit-web --image-ids imageTag="$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE already pushed"
+          else
+            docker build -t "$IMAGE" apps/web
+            docker push "$IMAGE"
+          fi
 
-      - name: Configure kubectl for the cluster
-        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
-
-      - name: Helm upgrade
+      - name: Deploy on the server
         run: |
-          helm upgrade --install culprit infra/helm/culprit-platform \
-            --namespace culprit --create-namespace \
-            --set web.image.repository="$REPO" \
-            --set web.image.tag="$TAG" \
-            --set web.image.pullPolicy=Always \
-            --wait --timeout 300s
+          instance=$(aws ec2 describe-instances --query 'Reservations[].Instances[].InstanceId' --output text \
+            --filters Name=tag:Name,Values=culprit-web Name=instance-state-name,Values=running)
+          [[ $instance =~ ^i-[0-9a-f]+$ ]] || { echo "::error::expected one running culprit-web instance, got '$instance'"; exit 1; }
+          command=$(aws ssm send-command --document-name culprit-deploy --instance-ids "$instance" \
+            --parameters "version=$VERSION" --query Command.CommandId --output text)
+          status=Pending
+          for _ in $(seq 120); do
+            sleep 5
+            status=$(aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" --query Status --output text || echo Pending)
+            case $status in Pending|InProgress|Delayed) ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
+            --query '[StandardOutputContent,StandardErrorContent]' --output text
+          echo "$VERSION: $status" >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" = Success ]
 
-      - name: Report rollout
-        run: |
-          kubectl -n culprit get deploy,svc,pods -o wide
-          echo "Deployed $IMAGE to $CLUSTER_NAME" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the public URL
+        if: vars.SITE_URL != ''
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: curl -fsS --retry 5 --retry-all-errors --max-time 10 "$SITE_URL/incidents" | grep "Incidents" >/dev/null
