@@ -108,4 +108,3 @@ CREATE TABLE IF NOT EXISTS resolved_incidents (
 -- arrive together with a committed production embedder).
 ALTER TABLE resolved_incidents ADD COLUMN IF NOT EXISTS title_embedding vector;
 ALTER TABLE resolved_incidents ADD COLUMN IF NOT EXISTS cause_embedding vector;
-ALTER TABLE resolved_incidents ADD COLUMN IF NOT EXISTS text_embedding  vector;

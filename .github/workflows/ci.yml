@@ -25,6 +25,11 @@ jobs:
   pipeline-eval:
     name: pipeline tests + golden-set eval
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        # Explicit bash turns on pipefail. The default shell does not, so
+        # `pytest | tee` would report tee's exit code and never fail the job.
+        shell: bash
     services:
       postgres:
         # Same image as docker-compose — the Postgres backends

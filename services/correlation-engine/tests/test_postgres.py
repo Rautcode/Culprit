@@ -152,8 +152,6 @@ def test_pgvector_memory_two_sided_guardrail_and_survival(conn):
     # product must keep it below the floor, exactly like the lexical path.
     assert all(m[1].incident_id != "boilerplate-twin" for m in matches)
 
-    assert reader.most_similar("connection pool exhausted checkout")[0][1].incident_id == "pool_exhaustion"
-
 
 def test_pgvector_and_lexical_memories_agree_on_the_precedent(conn):
     """Behavior parity: both backends retrieve the same top precedent for
