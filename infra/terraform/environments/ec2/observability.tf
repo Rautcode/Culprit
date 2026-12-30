@@ -1,5 +1,7 @@
 # Alarms email you; the dashboard is for finding out why. Everything that can
 # take the site down or quietly rot (disk, certificate, backups) has an alarm.
+# Whether visitors can reach it at all is checked from outside AWS:
+# .github/workflows/uptime.yml.
 
 resource "aws_cloudwatch_log_group" "web" {
   name              = local.log_group
@@ -14,48 +16,6 @@ resource "aws_sns_topic_subscription" "email" {
   topic_arn = aws_sns_topic.alarms.arn
   protocol  = "email"
   endpoint  = var.alert_email
-}
-
-# --- From outside: can a visitor open the site at all? The only check that
-# catches a security group, route, DNS or whole-server failure.
-
-resource "aws_route53_health_check" "site" {
-  type              = "HTTPS"
-  fqdn              = local.domain
-  port              = 443
-  resource_path     = "/incidents"
-  request_interval  = 30
-  failure_threshold = 3
-  tags              = { Name = "culprit-site" }
-}
-
-resource "aws_sns_topic" "uptime" {
-  provider = aws.us_east_1
-  name     = "culprit-uptime"
-}
-
-resource "aws_sns_topic_subscription" "uptime_email" {
-  provider  = aws.us_east_1
-  topic_arn = aws_sns_topic.uptime.arn
-  protocol  = "email"
-  endpoint  = var.alert_email
-}
-
-resource "aws_cloudwatch_metric_alarm" "site_down" {
-  provider            = aws.us_east_1
-  alarm_name          = "culprit-site-down"
-  alarm_description   = "The site can't be opened from the internet"
-  namespace           = "AWS/Route53"
-  metric_name         = "HealthCheckStatus"
-  dimensions          = { HealthCheckId = aws_route53_health_check.site.id }
-  statistic           = "Minimum"
-  period              = 60
-  evaluation_periods  = 2
-  threshold           = 1
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
-  alarm_actions       = [aws_sns_topic.uptime.arn]
-  ok_actions          = [aws_sns_topic.uptime.arn]
 }
 
 # --- From Nginx's access log. Field order is nginx.conf's log_format.

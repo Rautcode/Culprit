@@ -1,0 +1,35 @@
+# From outside: can a visitor open the site at all? The only check that catches
+# a security group, route, DNS or whole-server failure. A failed run emails
+# whoever last changed the schedule below (GitHub's rule).
+#
+# Not Route 53: its metrics and alarm email live in us-east-1, which the new AWS
+# experience blocks. The price: GitHub can start scheduled runs late, and stops
+# them after 60 days without a commit.
+#
+# Inert until the SITE_URL repository variable is set.
+name: uptime
+
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+
+concurrency: uptime
+
+permissions: {}
+
+jobs:
+  check:
+    name: site opens
+    runs-on: ubuntu-latest
+    if: vars.SITE_URL != ''
+    timeout-minutes: 5
+    env:
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - name: Open the incidents page
+        # Four tries over a minute, so a blip or a deploy doesn't email anyone.
+        run: |
+          curl -fsS --max-time 10 --retry 3 --retry-delay 20 --retry-all-errors -o page.html "${SITE_URL%/}/incidents" \
+            && grep -q Incidents page.html \
+            || { echo "::error::$SITE_URL can't be opened. Start with section 3.1 of infra/terraform/environments/ec2/README.md"; exit 1; }
