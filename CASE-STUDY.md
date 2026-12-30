@@ -153,7 +153,7 @@ implying completeness.
 
 ## Stack
 
-Python (correlation engine + reasoning service) · Go service scaffold ·
+Python (correlation engine + reasoning service) ·
 Next.js / TypeScript / Tailwind (web UI) · PostgreSQL + pgvector · Helm +
 Kubernetes (kind-verified) · Terraform + EKS (OIDC keyless CI, validated) ·
 GitHub Actions CI with golden-set evaluation. 36 commits, CI green
