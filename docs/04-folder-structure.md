@@ -1,5 +1,9 @@
 # Part 5: Repository Structure
 
+> **This is the target layout, not what exists today.** Folders are created with
+> their first real code. Not started: the Go services, the collector, the shared
+> Terraform modules, the staging and prod environments, and the cluster policies.
+
 Monorepo. A solo/small team cannot afford the coordination overhead of
 polyrepo for a system this interconnected — one PR that touches the event
 schema should touch producer and consumer in the same diff.

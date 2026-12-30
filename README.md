@@ -234,7 +234,7 @@ the Status table above.
 | Packaging & deploy | **Docker · Helm · Kubernetes** (kind-verified in CI) | container + chart deploy proven on a live cluster |
 | Cloud infra | **Terraform · AWS EC2/ECR/SSM/CloudWatch** (OIDC keyless CI); EKS deferred | written, `validate`-clean, deploy and rollback drilled in CI; not applied to a real account yet |
 | CI/CD | **GitHub Actions** | golden-set eval gate, real-PG tests, kind deploy, TF validate |
-| Backend services | **Go** module (ingestion, timeline, remediation, …) | scaffold — boundaries defined, bodies are Phase 2 |
+| Backend services | Ingestion, timeline, remediation, … | not started — planned for Phase 2 ([target layout](docs/04-folder-structure.md)) |
 
 Deliberately *not* yet present (designed in [docs/](docs/), not claimed as
 built): OpenTelemetry tracing, Prometheus/Grafana self-observability, a REST
