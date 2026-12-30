@@ -10,20 +10,21 @@ GitHub Actions ──OIDC──> ECR push, then SSM document `culprit-deploy` on
 | Spend alert (its own state) | `../budget` |
 | VPC, security group, EC2, ECR, S3 | `main.tf` |
 | Server role, GitHub role, deploy document | `iam.tf` |
-| Uptime check, logs, alarms, dashboard | `observability.tf` |
+| Logs, alarms, dashboard | `observability.tf` |
+| Uptime check, from outside AWS | `.github/workflows/uptime.yml` |
 | What runs on the server | `infra/ec2/` |
 | Release | `.github/workflows/deploy.yml` |
 
 **This bills your account:** one t3.micro, 20 GB of disk and one public IPv4
-address, plus a Route 53 health check (a dollar or two). Expect somewhere around
-$12-17 for a full month; check current
+address. Expect somewhere around $12-15 for a full month; check current
 `ap-south-1` prices. There is no NAT gateway or load balancer.
 
 ## 1. Go live
 
 Use [AWS CloudShell](https://console.aws.amazon.com/cloudshell) in
 `ap-south-1`: it is already signed in as you, so no access key is created or
-copied anywhere. Sign in as an admin IAM user, not root.
+copied anywhere. Sign in as an admin, not root (in the new AWS experience, your
+usual sign-in).
 
 ```bash
 curl -fsSLo /tmp/tf.zip https://releases.hashicorp.com/terraform/1.10.3/terraform_1.10.3_linux_amd64.zip
@@ -50,9 +51,8 @@ terraform -chdir=budget init && terraform -chdir=budget apply
 terraform -chdir=ec2 init && terraform -chdir=ec2 apply
 ```
 
-Confirm **both** "AWS Notification" emails (`culprit-alarms` and
-`culprit-uptime`), or alarms go nowhere. `culprit-site-down`, `culprit-backup`
-and `culprit-certificate` may fire until the first release and settle after it. If apply fails with
+Confirm the "AWS Notification" email (`culprit-alarms`), or alarms go nowhere.
+`culprit-backup` and `culprit-certificate` may fire until the first release and settle after it. If apply fails with
 `EntityAlreadyExists` on the OIDC provider, your account already has one; import it:
 
 ```bash
@@ -68,7 +68,8 @@ Actions > Variables, add:
 | `SITE_URL` | `terraform -chdir=ec2 output -raw url` |
 
 **First release:** Actions > deploy > Run workflow, version left empty. Until
-it finishes the site answers 502: Nginx is up with nothing behind it. After
+it finishes the site answers 502: Nginx is up with nothing behind it, and the
+`uptime` workflow fails. After
 this, every push to `main` that passes CI deploys itself.
 
 ## 2. Operate
@@ -99,7 +100,7 @@ errors, response time, CPU, memory, disk and the latest Nginx errors.
 
 | Alarm email | Means | Start with |
 |---|---|---|
-| `culprit-site-down` | Can't be opened from the internet | 3.1, then 3.2 |
+| GitHub: `uptime` run failed | Can't be opened from the internet | 3.1, then 3.2 |
 | `culprit-http-5xx` | 5+ server errors in 5 minutes | 3.2 |
 | `culprit-disk` | Disk over 80% | 3.4 |
 | `culprit-memory` | Over 90% for 10 minutes | `docker stats`; restart or roll back |
@@ -114,12 +115,18 @@ clears itself at the next evaluation:
 aws cloudwatch set-alarm-state --alarm-name culprit-disk --state-value ALARM --state-reason "testing email"
 ```
 
+`uptime` runs about every 10 minutes from GitHub, sometimes late, and emails on
+every failed run whoever last changed its schedule. If no email comes, check
+GitHub > Settings > Notifications > Actions. GitHub pauses it after 60 days
+without a commit; re-enable it on the Actions page.
+
 Not covered: errors inside a page that still returns 200, and errors in the
 visitor's browser.
 
 ## 3. Five failures: break, diagnose, fix
 
-Run these after the site is live. The first two also trigger `culprit-site-down`. `ID` and `URL` below are:
+Run these after the site is live. The first two also fail the
+`uptime` workflow; run it by hand from the Actions page to see it at once. `ID` and `URL` below are:
 
 ```bash
 ID=$(terraform -chdir=ec2 output -raw instance_id); URL=$(terraform -chdir=ec2 output -raw url)
@@ -248,7 +255,8 @@ script and Nginx config. CI runs it on every push.
 terraform -chdir=ec2 destroy
 ```
 
-Remove the `AWS_ROLE_ARN` variable in GitHub so releases go back to skipping.
+Remove the `AWS_ROLE_ARN` and `SITE_URL` variables in GitHub, so releases and
+the uptime check go back to skipping.
 Check nothing is left; this should print nothing (recently deleted resources
 can linger in the list for a while):
 
