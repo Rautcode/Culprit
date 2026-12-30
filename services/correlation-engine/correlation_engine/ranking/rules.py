@@ -61,11 +61,45 @@ def _title_tokens(alert: AlertEvent) -> tuple[str, ...]:
     regressions (a broken /cart/discount endpoint) can match a diff that
     touches discount code — app-level failures are domain-worded, and the
     class-based _KEYWORD_SIGNALS table can never enumerate them.
-    ponytail: substring token match, no stemming/embeddings — upgrade only
-    if golden-set precision shows this missing real matches."""
+    ponytail: whole-token match (plural-insensitive), no embeddings —
+    upgrade only if golden-set precision shows this missing real matches."""
     title = alert.title.lower().replace(alert.service.lower(), " ")
     tokens = re.split(r"[^a-z0-9]+", title)
     return tuple(t for t in tokens if len(t) >= 4 and t not in _TOKEN_STOPWORDS)
+
+
+# Dependency lockfiles change on every bump; "lock" in their NAME says nothing
+# about locking.
+_LOCKFILE = re.compile(
+    r"[\w./-]*(?:-lock\.(?:json|ya?ml)|\b(?:yarn|poetry|cargo|gemfile|composer|uv|pipfile|flake|bun|pdm)\.lock"
+    r"|\.terraform\.lock\.hcl)\b",
+    re.IGNORECASE,
+)
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def _stem(token: str) -> str:
+    """Plural-insensitive form: timeouts == timeout, but dns/access stay."""
+    return token[:-1] if len(token) > 3 and token.endswith("s") and not token.endswith("ss") else token
+
+
+def _diff_tokens(diff_summary: dict) -> set[str]:
+    """Whole tokens of a diff. Identifiers contribute their parts and every
+    contiguous join (connectionPoolSize -> connection, pool, connectionpool,
+    ...), so compounds match without raw substring hits ("lock" in "block",
+    "tag" in "stage"). The envelope's own field names are not evidence; any
+    other key (a changed Helm value, say) is."""
+    text = " ".join(
+        str(value) if key in ("summary", "files_changed") else f"{key} {value}"
+        for key, value in diff_summary.items()
+    )
+    tokens: set[str] = set()
+    for word in re.findall(r"[A-Za-z0-9]+", _LOCKFILE.sub(" ", text)):
+        parts = _CAMEL_BOUNDARY.split(word)
+        for i in range(len(parts)):
+            for j in range(i + 1, len(parts) + 1):
+                tokens.add(_stem("".join(parts[i:j]).lower()))
+    return tokens
 
 
 # Alert titles carrying these markers describe monitoring symptoms rather
@@ -139,8 +173,13 @@ def diff_keyword_match(alert: AlertEvent, deploy: DeployEvent, bundle: EvidenceB
     candidates = (*_keywords_for(alert.title), *_title_tokens(alert))
     if not candidates:
         return 0.0, {}
-    diff_text = str(deploy.diff_summary).lower()
-    matched = tuple(sorted({kw for kw in candidates if kw in diff_text}))
+    diff_tokens = _diff_tokens(deploy.diff_summary)
+    # Keyed by stem so "timeout" and "timeouts" count as one match.
+    by_stem: dict[str, str] = {}
+    for kw in candidates:
+        if _stem(kw) in diff_tokens:
+            by_stem.setdefault(_stem(kw), kw)
+    matched = tuple(sorted(by_stem.values()))
     if not matched:
         return 0.0, {}
     score = min(1.0, 0.4 * len(matched))
@@ -152,7 +191,7 @@ def historical_pattern_match(alert: AlertEvent, deploy: DeployEvent, bundle: Evi
     # (current alert + THIS candidate's diff) against resolved-incident
     # memory. Scoring per candidate is what makes it a ranking signal: the
     # true culprit's diff resembles the past culprit's diff; a decoy's
-    # doesn't, even under the same alert. Retrieval below SIMILARITY_FLOOR
+    # doesn't, even under the same alert. Retrieval below PRECEDENT_FLOOR
     # scores zero — false precedent is worse than no precedent.
     if memory is None:
         return 0.0, {}

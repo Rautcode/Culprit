@@ -37,7 +37,7 @@ A JSON list of the changes that happened near the alert. Only `service` and
 | `service` | ✅ | the service the change was deployed to |
 | `occurred_at` | ✅ | ISO-8601 timestamp (UTC recommended) |
 | `sha` | — | commit SHA; also used as the candidate id |
-| `id` | — | explicit id (falls back to `sha`, then `deploy-N`) |
+| `id` | — | explicit id (falls back to `sha`, then `deploy-N`; a repeated id gets `@service` appended) |
 | `source` | — | `github` / `argocd` / `terraform` / `helm` / … (label only) |
 | `summary` | — | one line describing the change — **this is what keyword matching reads**, so include the real change ("reduce pool size 50→10"), not just "deploy" |
 | `files_changed` | — | list of paths |

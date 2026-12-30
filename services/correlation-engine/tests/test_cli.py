@@ -112,3 +112,29 @@ def test_diagnose_malformed_events_file_fails_cleanly(tmp_path):
               "--deploys-file", str(tmp_path / "deploys.json"),
               "--events-file", str(tmp_path / "events.json")])
     assert "input error" in str(exc.value) and "Event objects" in str(exc.value)
+
+
+def test_diagnose_monorepo_shared_sha_keeps_services_apart(tmp_path, capsys):
+    # One commit deploying several services must not collapse into one id.
+    (tmp_path / "deploys.json").write_text(json.dumps([
+        {"service": s, "sha": "abc", "occurred_at": f"2026-07-22T09:{m}:00Z", "summary": f"{s} change {m}"}
+        for s, m in (("api", 55), ("web", 50), ("web", 45))
+    ]), encoding="utf-8")
+    (tmp_path / "edges.json").write_text(json.dumps([{"from": "api", "to": "web"}]), encoding="utf-8")
+    assert main(["diagnose", "--alert-title", "latency", "--alert-service", "api",
+                 "--fired-at", "2026-07-22T10:00:00Z",
+                 "--deploys-file", str(tmp_path / "deploys.json"),
+                 "--edges-file", str(tmp_path / "edges.json")]) == 0
+    out = capsys.readouterr().out
+    assert "abc  (api," in out and "api change 55" in out
+    assert "abc@web  (web," in out and "web change 50" in out
+    assert "abc@web#2  (web," in out and "web change 45" in out
+
+
+def test_diagnose_reports_omitted_changes(tmp_path, capsys):
+    (tmp_path / "deploys.json").write_text(json.dumps([
+        {"service": "api", "occurred_at": "2026-07-22T11:00:00Z", "summary": "after the alert"}]), encoding="utf-8")
+    assert main(["diagnose", "--alert-title", "latency", "--alert-service", "api",
+                 "--fired-at", "2026-07-22T10:00:00Z", "--deploys-file", str(tmp_path / "deploys.json")]) == 0
+    out = capsys.readouterr().out
+    assert "No candidate changes" in out and "1 change(s) omitted" in out

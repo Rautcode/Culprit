@@ -59,10 +59,17 @@ def _ts(value: str) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _print_omitted(result: RCAResult, deploys: dict[str, DeployEvent]) -> None:
+    omitted = len(deploys) - len(result.candidates)
+    if omitted:
+        print(f"\n{omitted} change(s) omitted: outside the correlation window, or nothing links them to the alert.")
+
+
 def _print_result(result: RCAResult, deploys: dict[str, DeployEvent]) -> None:
     if not result.candidates:
         print("No candidate changes found in the correlation window.")
-        print("Either no deploys/changes were supplied, or none fall near the alert.")
+        print("No supplied change both precedes the alert within the window and has linking evidence.")
+        _print_omitted(result, deploys)
         return
 
     print("\n=== ROOT CAUSE CANDIDATES ===")
@@ -86,6 +93,8 @@ def _print_result(result: RCAResult, deploys: dict[str, DeployEvent]) -> None:
                 )
         if "alerts_correlated" in candidate.evidence:
             print(f"       - explains {candidate.evidence['alerts_correlated']} alert(s) in this incident")
+
+    _print_omitted(result, deploys)
 
     print("\n=== TIMELINE ===")
     for event in result.timeline:
@@ -152,13 +161,22 @@ def _parse_ts(value: str, what: str) -> datetime:
 
 def cmd_diagnose(args: argparse.Namespace) -> int:
     deploys: list[DeployEvent] = []
+    seen_ids: set[str] = set()
     for i, item in enumerate(_load_json(args.deploys_file)):
         if not isinstance(item, dict) or "service" not in item or "occurred_at" not in item:
             raise SystemExit(
                 f"input error: {args.deploys_file} entry {i}: each deploy needs "
                 "'service' and 'occurred_at'")
+        # A monorepo commit deploys several services under one sha; results
+        # are looked up by id, so ids must be unique.
+        deploy_id = item.get("id") or item.get("sha") or f"deploy-{i}"
+        if deploy_id in seen_ids:
+            deploy_id = f"{deploy_id}@{item['service']}"
+        if deploy_id in seen_ids:
+            deploy_id = f"{deploy_id}#{i}"
+        seen_ids.add(deploy_id)
         deploys.append(DeployEvent(
-            id=item.get("id") or item.get("sha") or f"deploy-{i}",
+            id=deploy_id,
             service=item["service"],
             source=item.get("source", "import"),
             git_sha=item.get("sha"),
