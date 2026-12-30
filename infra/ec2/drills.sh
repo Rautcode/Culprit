@@ -12,7 +12,7 @@ repo=drill.local/culprit-web
 v1=111111111111 wrong=222222222222 crash=333333333333 badport=444444444444
 
 say() { printf '\n== %s\n' "$*"; }
-code() { curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://localhost/incidents || true; }
+code() { curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://localhost:8443/incidents || true; }
 expect() { [ "$2" = "$3" ] && echo "ok   $1: $2" || { echo "FAIL $1: got '$2', want '$3'"; exit 1; }; }
 refuses() { # reason, version
   if out=$(culprit-deploy "$2" 2>&1); then echo "FAIL: '$2' should have been refused"; exit 1; fi
@@ -36,7 +36,9 @@ DOMAIN=localhost
 DOCKER_LOG_OPTS="--log-driver=json-file"
 EOF
 echo 'server 127.0.0.1:3000;' >/etc/nginx/culprit-upstream.conf
-sed 's/__DOMAIN__/localhost/g' "$here/nginx.conf" >/etc/nginx/nginx.conf
+# High ports: something else can already hold 443 on a CI runner.
+sed -E 's/__DOMAIN__/localhost/g; s/(listen .*)\b443\b/\18443/; s/(listen .*)\b80\b/\18080/' \
+  "$here/nginx.conf" >/etc/nginx/nginx.conf
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -keyout /etc/nginx/tls/privkey.pem -out /etc/nginx/tls/fullchain.pem 2>/dev/null
 nginx -s stop 2>/dev/null || true
@@ -46,17 +48,17 @@ nginx
 docker tag "$base" $repo:$v1
 # Built right before use: every deploy prunes images it doesn't need.
 derive() { printf 'FROM %s\n%s\n' "$base" "$2" | docker build -q -t "$repo:$1" - >/dev/null; }
-export HEALTH_TRIES=8
+export HEALTH_TRIES=8 HTTPS_PORT=8443
 
 say "first deploy"
 expect "before any deploy" "$(code)" 502
 culprit-deploy $v1
 expect "site" "$(code)" 200
-expect "HTTP redirects to HTTPS" "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" 301
+expect "HTTP redirects to HTTPS" "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" 301
 
 say "site down: Nginx stopped"
 nginx -s stop; sleep 1
-expect "curl exit code (7 = connection refused, not a timeout)" "$(curl -sk https://localhost/ >/dev/null; echo $?)" 7
+expect "curl exit code (7 = connection refused, not a timeout)" "$(curl -sk https://localhost:8443/ >/dev/null; echo $?)" 7
 nginx
 expect "fixed: nginx started" "$(code)" 200
 
@@ -89,11 +91,11 @@ expect "current version" "$(cat /var/lib/culprit/current)" $v1
 say "wrong release that passes the health check, then rollback"
 derive $wrong 'CMD ["node","-e","require(\"http\").createServer((q,r)=>r.end(\"Incidents WRONG RELEASE\")).listen(3000)"]'
 culprit-deploy $wrong
-expect "wrong release is live" "$(curl -sk https://localhost/incidents)" "Incidents WRONG RELEASE"
+expect "wrong release is live" "$(curl -sk https://localhost:8443/incidents)" "Incidents WRONG RELEASE"
 culprit-deploy rollback
 expect "rolled back" "$(cat /var/lib/culprit/current)" $v1
 expect "site" "$(code)" 200
-if curl -sk https://localhost/incidents | grep "WRONG RELEASE"; then exit 1; fi
+if curl -sk https://localhost:8443/incidents | grep "WRONG RELEASE"; then exit 1; fi
 
 say "disk: only the live version and its rollback target are kept"
 expect "images" "$(docker images $repo --format '{{.Tag}}' | sort | xargs)" "$v1 $wrong"

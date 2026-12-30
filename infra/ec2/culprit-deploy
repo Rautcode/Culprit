@@ -10,6 +10,7 @@ set -euo pipefail
 . /etc/culprit.env
 STATE=/var/lib/culprit
 UPSTREAM=/etc/nginx/culprit-upstream.conf
+https=${HTTPS_PORT:-443} # drills.sh uses another
 die() { echo "deploy FAILED: $*" >&2; exit 1; }
 
 exec 9>/run/culprit-deploy.lock
@@ -56,7 +57,7 @@ if [ -z "$healthy" ]; then
   die "$tag never became healthy; still serving ${current:-nothing}"
 fi
 
-if ! point_nginx_at "$new" || ! { sleep 1; serves --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/incidents"; }; then
+if ! point_nginx_at "$new" || ! { sleep 1; serves --resolve "$DOMAIN:$https:127.0.0.1" "https://$DOMAIN:$https/incidents"; }; then
   point_nginx_at "$old" || true
   docker rm -f "culprit-$new" >/dev/null
   die "$tag is healthy but not reachable through Nginx; switched back"
