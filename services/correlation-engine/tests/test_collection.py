@@ -95,7 +95,7 @@ def test_alertmanager_adapter_skips_resolved():
     events = parse_alertmanager(ALERTMANAGER_WEBHOOK)
     assert len(events) == 1
     alert = events[0]
-    assert alert.id == "am-f00dfeed"
+    assert alert.id == "am-f00dfeed-1784385150"
     assert alert.title == "DB connection pool exhausted"
     assert alert.service == "checkout-service"
 
@@ -145,4 +145,4 @@ def test_raw_payloads_to_rca_end_to_end():
     occurred = [event["occurred_at"] for event in timeline]
     assert occurred == sorted(occurred)
     refs = [event["ref"] for event in timeline]
-    assert "gh-2002" in refs and "am-f00dfeed" in refs
+    assert "gh-2002" in refs and "am-f00dfeed-1784385150" in refs

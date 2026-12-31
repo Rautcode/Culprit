@@ -11,6 +11,24 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U culprit
+      interval: 3s
+      retries: 20
+
+  # Culprit's API. Local throwaway secrets, never for a real server.
+  api:
+    build: services/correlation-engine
+    environment:
+      POSTGRES_DSN: postgresql://culprit:culprit@postgres:5432/culprit
+      GITHUB_WEBHOOK_SECRET: local-github-secret
+      ALERTMANAGER_TOKEN: local-alert-token
+      API_TOKEN: local-api-token-1
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   redis:
     image: redis:7-alpine

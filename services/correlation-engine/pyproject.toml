@@ -7,10 +7,12 @@ dependencies = []
 
 [project.scripts]
 culprit = "correlation_engine.cli:main"
+culprit-api = "correlation_engine.api:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 pg = ["psycopg[binary]>=3.1"]
+api = ["psycopg[binary]>=3.1", "waitress>=3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

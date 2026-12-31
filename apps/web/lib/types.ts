@@ -1,6 +1,5 @@
-// Shapes match scripts/export_incidents.py, which mirrors the future REST
-// API responses (docs/06-api-design.md). When the live API lands (Phase 2),
-// these types describe its payloads too.
+// One shape for live and simulated incidents: incident_json() in
+// services/correlation-engine/correlation_engine/incidents.py.
 
 export interface AlertSummary {
   id: string;
@@ -42,8 +41,9 @@ export interface Incident {
   severity: string;
   status: string;
   opened_at: string;
-  difficulty: string;
-  description: string;
+  // Simulated incidents only.
+  difficulty?: string;
+  description?: string;
   alerts: AlertSummary[];
   timeline: TimelineEvent[];
   rca_candidates: RCACandidate[];

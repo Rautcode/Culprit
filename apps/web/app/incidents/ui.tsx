@@ -39,3 +39,12 @@ export function ConfidenceBar({ value }: { value: number }) {
     </div>
   );
 }
+
+/** Rendered on the server, so say which zone: an unlabelled time is wrong for
+ * everyone who isn't in it. */
+export function utc(value: string, style: "full" | "time" = "full"): string {
+  const time = { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" } as const;
+  return style === "time"
+    ? new Date(value).toLocaleTimeString("en-GB", time)
+    : `${new Date(value).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", ...time })} UTC`;
+}

@@ -78,7 +78,7 @@ this usually has X."
 
 | Service | Language | Why separate |
 |---|---|---|
-| **Ingestion API** | Go | Needs to be stateless, horizontally scaled, and handle bursty webhook traffic independently of the rest of the system. |
+| **Ingestion API** | Go (Python, in the Correlation Engine, for now: [ADR 0004](adr/0004-python-api-in-process.md)) | Needs to be stateless, horizontally scaled, and handle bursty webhook traffic independently of the rest of the system. |
 | **Collector agent** | Go, single static binary | Runs *inside* the customer's cluster (Helm chart), talks outbound-only to Ingestion API — no customer firewall holes, satisfies enterprise security review from day one. |
 | **Timeline Service** | Go | Owns the append-only event timeline (Postgres). Simple CRUD-adjacent service, kept separate so the write-heavy timeline never blocks the compute-heavy correlation engine. |
 | **Correlation Engine** | Python | The actual differentiated IP, and deliberately LLM-free. Owns two sub-components: a **Rule Engine** (named, unit-tested, individually-weighted correlation rules — time proximity, diff-keyword match, historical-pattern match, ownership distance) and **Knowledge Graph queries** (dependency/ownership/blast-radius traversal over the `service_edges` table, see [05-database.md](05-database.md)). Produces ranked candidates with cited evidence and a deterministic confidence score *before* anything reaches the LLM — this is what makes the system auditable and cheap, and it's fully testable without mocking a model. |
